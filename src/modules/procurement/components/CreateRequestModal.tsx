@@ -18,17 +18,29 @@ import {
     Building2,
 } from 'lucide-react';
 
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 
 import type {
     ProcurementCategory,
     ProcurementRequest,
 } from '../domain';
 
+// ✅ IMPORT UUID HELPER
+import { generateUUID } from '../../../utils/uuid';
+
 interface CreateRequestModalProps {
     isOpen: boolean;
     projectId?: string;
     workspaceId?: string;
+    prefill?: {
+        title: string;
+        description?: string;
+        category?: ProcurementCategory;
+        deliveryLocation?: string;
+        budget?: number;
+        currency?: string;
+        supplierCompanyId?: string;
+    };
     onClose: () => void;
     onCreated?: (request: ProcurementRequest) => void;
 }
@@ -73,6 +85,7 @@ export function CreateRequestModal({
     isOpen,
     projectId,
     workspaceId,
+    prefill,
     onClose,
     onCreated,
 }: CreateRequestModalProps) {
@@ -84,7 +97,7 @@ export function CreateRequestModal({
 
     const [formData, setFormData] = useState<FormData>(initialForm);
     const [specifications, setSpecifications] = useState<SpecificationRow[]>([
-        { id: crypto.randomUUID(), key: '', value: '' },
+        { id: generateUUID(), key: '', value: '' },  // ✅ FIXED
     ]);
     const [formError, setFormError] = useState<string | null>(null);
 
@@ -92,6 +105,10 @@ export function CreateRequestModal({
     const [supplierCompanyId, setSupplierCompanyId] = useState('');
     const [supplierCompanyName, setSupplierCompanyName] = useState('');
     const [availableSuppliers, setAvailableSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+
+    // ✅ Tracks whether the supplier list has been loaded successfully.
+    // If loading fails, any prefilled supplier is treated as unverified.
+    const [suppliersLoaded, setSuppliersLoaded] = useState(false);
 
     // ✅ Track company loading state
     const [isCompanyLoading, setIsCompanyLoading] = useState(true);
@@ -123,40 +140,97 @@ export function CreateRequestModal({
 
     // ✅ Load suppliers when modal opens
     useEffect(() => {
-        if (isOpen) {
-            const loadSuppliers = async () => {
-                try {
-                    // ✅ Use RPC to get ALL platform companies
-                    const { data, error } = await supabase.rpc('get_platform_companies');
+        if (!isOpen) {
+            return;
+        }
 
-                    if (error) throw error;
-                    if (data) {
-                        setAvailableSuppliers(data);
+        const loadSuppliers = async () => {
+            try {
+                // ✅ Use RPC to get ALL platform companies
+                const { data, error } = await supabase.rpc('get_platform_companies');
+
+                if (error) throw error;
+                if (data) {
+                    setAvailableSuppliers(data);
+                    setSuppliersLoaded(true);
+
+                    // If a supplier was prefilled but is not in the list,
+                    // clear it so the form never holds an invalid value.
+                    if (
+                        prefill?.supplierCompanyId &&
+                        !data.some(
+                            (supplier: { id: string; name: string }) =>
+                                supplier.id === prefill.supplierCompanyId
+                        )
+                    ) {
+                        console.warn(
+                            'Prefilled supplier is not in the available list; clearing it.',
+                            prefill.supplierCompanyId
+                        );
+                        setSupplierCompanyId('');
+                        setSupplierCompanyName('');
+                    } else if (prefill?.supplierCompanyId) {
+                        const match = data.find(
+                            (supplier: { id: string; name: string }) =>
+                                supplier.id === prefill.supplierCompanyId
+                        );
+                        setSupplierCompanyName(match?.name ?? '');
                     }
-                } catch (err) {
-                    console.error('Failed to load suppliers:', err);
                 }
-            };
-
-            loadSuppliers();
-        }
-    }, [isOpen]);
-
-    // Reset form when modal opens
-    useEffect(() => {
-        if (isOpen) {
-            setFormData(initialForm);
-            setSpecifications([{ id: crypto.randomUUID(), key: '', value: '' }]);
-            setFormError(null);
-            setSupplierCompanyId('');
-            setSupplierCompanyName('');
-
-            const { activeCompanyId, loading: companyLoading } = useCompanyStore.getState();
-            if (!companyLoading && activeCompanyId) {
-                setIsCompanyLoading(false);
+            } catch (err) {
+                console.error('Failed to load suppliers:', err);
             }
+        };
+
+        loadSuppliers();
+    }, [isOpen, prefill?.supplierCompanyId]);
+
+    // Reset form when modal opens — and apply prefill if provided.
+    const wasOpenRef = React.useRef(false);
+
+    useEffect(() => {
+        const justOpened = isOpen && !wasOpenRef.current;
+        wasOpenRef.current = isOpen;
+
+        if (!isOpen) {
+            return;
         }
-    }, [isOpen]);
+
+        // Only reset/apply prefill on the open transition.
+        if (!justOpened) {
+            return;
+        }
+
+        setSpecifications([{ id: generateUUID(), key: '', value: '' }]);
+        setFormError(null);
+        setSupplierCompanyId('');
+        setSupplierCompanyName('');
+        setSuppliersLoaded(false);
+
+        const { activeCompanyId, loading: companyLoading } = useCompanyStore.getState();
+        if (!companyLoading && activeCompanyId) {
+            setIsCompanyLoading(false);
+        }
+
+        if (prefill) {
+            setFormData({
+                ...initialForm,
+                title: prefill.title,
+                description: prefill.description ?? '',
+                category: prefill.category ?? initialForm.category,
+                deliveryLocation: prefill.deliveryLocation ?? '',
+                budget:
+                    prefill.budget !== undefined
+                        ? String(prefill.budget)
+                        : '',
+                currency: prefill.currency ?? initialForm.currency,
+            });
+
+            setSupplierCompanyId(prefill.supplierCompanyId ?? '');
+        } else {
+            setFormData(initialForm);
+        }
+    }, [isOpen, prefill]);
 
     if (!isOpen) {
         return null;
@@ -183,7 +257,7 @@ export function CreateRequestModal({
     const addSpecification = () => {
         setSpecifications((prev) => [
             ...prev,
-            { id: crypto.randomUUID(), key: '', value: '' },
+            { id: generateUUID(), key: '', value: '' },  // ✅ FIXED
         ]);
     };
 
@@ -238,6 +312,29 @@ export function CreateRequestModal({
             return;
         }
 
+        // If a supplier was selected but the supplier list never loaded,
+        // we cannot confirm the company exists — block the submission.
+        if (supplierCompanyId && !suppliersLoaded) {
+            setFormError(
+                'Supplier list could not be verified. Please clear the supplier or retry.'
+            );
+            return;
+        }
+
+        // Even when the list loaded, confirm the selected supplier is
+        // actually in it. Guards against stale selections.
+        if (
+            supplierCompanyId &&
+            !availableSuppliers.some(
+                (supplier) => supplier.id === supplierCompanyId
+            )
+        ) {
+            setFormError(
+                'Selected supplier could not be verified. Please select it again.'
+            );
+            return;
+        }
+
         const parsedQuantity = formData.quantity.trim() !== ''
             ? Number(formData.quantity)
             : undefined;
@@ -282,29 +379,39 @@ export function CreateRequestModal({
                 return;
             }
 
-            // ✅ Get workspace ID
-            const storeWorkspaceId = workspaces && workspaces.length > 0 ? workspaces[0].id : null;
-            const effectiveWorkspaceId = workspaceId || activeCompanyId || storeWorkspaceId;
+            // ✅ Get workspace ID — never fall back to a company ID.
+            // The prop wins; otherwise use the active company's first
+            // workspace from the store. If neither is available, we
+            // pass null and let the column's nullability decide (or
+            // error out if the schema requires one).
+            const storeWorkspaceId =
+                workspaces && workspaces.length > 0
+                    ? workspaces[0].id
+                    : null;
 
-            if (!isValidUUID(effectiveWorkspaceId)) {
+            const effectiveWorkspaceId =
+                workspaceId || storeWorkspaceId || null;
+
+            if (effectiveWorkspaceId !== null && !isValidUUID(effectiveWorkspaceId)) {
                 setFormError('No valid workspace found.');
                 return;
             }
 
-            // ✅ Get authenticated user
-            let userId = null;
+            // ✅ Get authenticated user — trust only Supabase Auth.
+            // Never fall back to localStorage, which is client-controlled
+            // and would let a caller spoof createdBy.
+            let userId: string | null = null;
             try {
-                const { data: authData } = await supabase.auth.getUser();
-                userId = authData?.user?.id || null;
+                const { data: authData, error: authError } = await supabase.auth.getUser();
+                if (authError) {
+                    console.warn('Auth error:', authError);
+                }
+                userId = authData?.user?.id ?? null;
             } catch (authError) {
                 console.warn('Auth error:', authError);
             }
 
             if (!userId || !isValidUUID(userId)) {
-                userId = localStorage.getItem('engineeros_current_user_id');
-            }
-
-            if (!isValidUUID(userId)) {
                 setFormError('Unable to identify user. Please log in again.');
                 return;
             }
@@ -331,7 +438,7 @@ export function CreateRequestModal({
 
             onCreated?.(newRequest);
             setFormData(initialForm);
-            setSpecifications([{ id: crypto.randomUUID(), key: '', value: '' }]);
+            setSpecifications([{ id: generateUUID(), key: '', value: '' }]);  // ✅ FIXED
             setSupplierCompanyId('');
             setSupplierCompanyName('');
             onClose();
@@ -347,7 +454,7 @@ export function CreateRequestModal({
     const handleClose = () => {
         if (loading) return;
         setFormData(initialForm);
-        setSpecifications([{ id: crypto.randomUUID(), key: '', value: '' }]);
+        setSpecifications([{ id: generateUUID(), key: '', value: '' }]);  // ✅ FIXED
         setFormError(null);
         setSupplierCompanyId('');
         setSupplierCompanyName('');

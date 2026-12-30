@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 import type { ProcurementRequest } from '../domain';
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 
 interface RequestDetailModalProps {
     request: ProcurementRequest | null;

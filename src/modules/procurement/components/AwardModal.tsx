@@ -14,7 +14,7 @@ import {
     Send,
 } from 'lucide-react';
 
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 import type { Quotation, RFQ } from '../domain';
 
 interface AwardModalProps {

@@ -12,7 +12,7 @@ import {
     Trash2,
 } from 'lucide-react';
 
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 import { generateUUID } from '../../../utils/uuid';  // ✅ ADD THIS
 
 import type {

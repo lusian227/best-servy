@@ -23,7 +23,7 @@ import {
     Truck,
 } from 'lucide-react';
 
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 
 // ✅ IMPORT YOUR UI STORE HERE (Zustand or similar)
 import { useUIStore } from '../../../stores';

@@ -28,7 +28,7 @@ export interface Company {
 export interface CompanyMember {
   id: string;
   companyId: string;
-  userId: string;
+  userId?: string;         // ✅ ADDED - userId can be null for invited members
 
   // Personal info
   name?: string;
@@ -39,6 +39,9 @@ export interface CompanyMember {
   // Role
   role: 'admin' | 'manager' | 'engineer' | 'member' | 'viewer';
 
+  // Workforce classification
+  workforceCategories?: string[];
+  primaryWorkforceCategory?: string;
 
   // Metadata
   joinedAt: string;

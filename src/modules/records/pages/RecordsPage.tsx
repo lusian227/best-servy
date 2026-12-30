@@ -28,7 +28,7 @@ export function RecordsPage({
     const [records, setRecords] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
 
-    const { activeCompanyId, workspaces } = useCompanyStore();
+    const { activeCompanyId, company, workspaces } = useCompanyStore();
 
     // ============================================================
     // DERIVE EFFECTIVE WORKSPACE IDS
@@ -108,7 +108,7 @@ export function RecordsPage({
                         {loading ? 'Loading...' : `${records.length} records found`}
                         {activeCompanyId && (
                             <span className="ml-2 text-xs text-emerald-500">
-                                • Company: {activeCompanyId}
+                                • Company: {company?.name || 'Loading company...'}
                             </span>
                         )}
                         {effectiveWorkspaceIds.length > 0 && (

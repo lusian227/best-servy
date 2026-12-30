@@ -14,10 +14,6 @@ import { CompanyRepository } from '../repositories/CompanyRepository';
 
 const companyRepo = new CompanyRepository();
 
-// ============================================================
-// STORE TYPES
-// ============================================================
-
 interface CompanyStore {
     companies: Company[];
     activeCompanyId: string | null;
@@ -32,9 +28,9 @@ interface CompanyStore {
     loadAll: () => Promise<void>;
     loadCompanies: () => Promise<void>;
     loadCompany: (companyId: string) => Promise<void>;
-    loadMembers: () => void;
+    loadMembers: () => Promise<void>;
     loadWorkspaces: () => Promise<void>;
-    loadActivity: () => void;
+    loadActivity: () => Promise<void>;
     loadMetrics: () => Promise<void>;
 
     switchCompany: (companyId: string) => Promise<void>;
@@ -43,379 +39,487 @@ interface CompanyStore {
         company: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>
     ) => Promise<void>;
 
-    updateCompany: (company: Company) => void;
-    addMember: (member: Omit<CompanyMember, 'id' | 'companyId'>) => void;
-    removeMember: (memberId: string) => void;
+    updateCompany: (company: Company) => Promise<void>;
+
+    addMember: (
+        member: Omit<CompanyMember, 'id' | 'companyId'>
+    ) => Promise<void>;
+
+    removeMember: (memberId: string) => Promise<void>;
+
     addActivity: (
         type: CompanyActivity['type'],
         message: string,
         metadata?: Record<string, any>
-    ) => void;
+    ) => Promise<void>;
 }
 
-// ============================================================
-// STORE
-// ============================================================
+export const useCompanyStore = create<CompanyStore>((set, get) => ({
 
-export const useCompanyStore = create<CompanyStore>(
-    (set, get) => ({
+    companies: [],
+    activeCompanyId: null,
+    company: null,
+    members: [],
+    workspaces: [],
+    activity: [],
+    metrics: null,
+    loading: false,
+    error: null,
 
-        companies: [],
-        activeCompanyId: null,
-        company: null,
-        members: [],
-        workspaces: [],
-        activity: [],
-        metrics: null,
-        loading: false,
-        error: null,
+    // ======================================================
+    // LOAD ALL COMPANY DATA
+    // ======================================================
 
-        // ======================================================
-        // LOAD ALL - WITH AUTO WORKSPACE CREATION
-        // ======================================================
+    loadAll: async () => {
+        set({ loading: true, error: null });
 
-        loadAll: async () => {
-            set({ loading: true, error: null });
+        try {
+            const companies = await companyRepo.getCompanies();
 
-            try {
-                const companies = await companyRepo.getCompanies();
-                set({ companies });
+            let activeCompanyId = localStorage.getItem(
+                'engineeros_active_company_v2'
+            );
 
-                let activeCompanyId = localStorage.getItem(
-                    'engineeros_active_company_v2'
-                );
+            if (
+                !activeCompanyId ||
+                !companies.some((company) => company.id === activeCompanyId)
+            ) {
+                activeCompanyId = companies[0]?.id || null;
+            }
 
-                if (
-                    !activeCompanyId ||
-                    !companies.some((c) => c.id === activeCompanyId)
-                ) {
-                    activeCompanyId = companies.length > 0 ? companies[0].id : null;
-
-                    if (activeCompanyId) {
-                        localStorage.setItem(
-                            'engineeros_active_company_v2',
-                            activeCompanyId
-                        );
-                    }
-                }
-
-                if (!activeCompanyId) {
-                    set({
-                        activeCompanyId: null,
-                        company: null,
-                        members: [],
-                        workspaces: [],
-                        activity: [],
-                        metrics: null,
-                        loading: false,
-                        error: null,
-                    });
-                    return;
-                }
-
-                localStorage.setItem(
-                    'engineeros_active_company_v2',
-                    activeCompanyId
-                );
-
-                const company = await companyRepo.getCompany(activeCompanyId);
-
-                // ✅ Use ensureWorkspace instead of manual check
-                const workspace = await companyRepo.ensureWorkspace(activeCompanyId);
-                const workspaces = [workspace];
+            if (!activeCompanyId) {
+                localStorage.removeItem('engineeros_active_company_v2');
 
                 set({
                     companies,
-                    activeCompanyId,
-                    company,
-                    workspaces,
+                    activeCompanyId: null,
+                    company: null,
+                    members: [],
+                    workspaces: [],
+                    activity: [],
+                    metrics: null,
                     loading: false,
                     error: null,
                 });
 
-                console.log('📚 Workspaces loaded:', workspaces);
-
-            } catch (error) {
-                console.error('[CompanyStore] loadAll failed:', error);
-                set({
-                    loading: false,
-                    error: error instanceof Error ? error.message : 'Failed to load company data',
-                });
-            }
-        },
-
-        // ======================================================
-        // LOAD COMPANIES
-        // ======================================================
-
-        loadCompanies: async () => {
-            try {
-                set({ loading: true, error: null });
-                const companies = await companyRepo.getCompanies();
-                set({ companies, loading: false, error: null });
-            } catch (error) {
-                set({
-                    loading: false,
-                    error: error instanceof Error ? error.message : 'Failed to load companies',
-                });
-            }
-        },
-
-        // ======================================================
-        // LOAD COMPANY
-        // ======================================================
-
-        loadCompany: async (companyId: string) => {
-            try {
-                set({ loading: true, error: null });
-                const company = await companyRepo.getCompany(companyId);
-                set({ company, loading: false, error: null });
-            } catch (error) {
-                set({
-                    loading: false,
-                    error: error instanceof Error ? error.message : 'Failed to load company',
-                });
-            }
-        },
-
-        // ======================================================
-        // LOAD MEMBERS
-        // ======================================================
-
-        loadMembers: () => {
-            try {
-                const companyId = get().activeCompanyId;
-                if (!companyId) return;
-
-                const members = companyRepo.getMembers(companyId);
-                set({ members });
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to load members',
-                });
-            }
-        },
-
-        // ======================================================
-        // LOAD WORKSPACES
-        // ======================================================
-
-        loadWorkspaces: async () => {
-            try {
-                const companyId = get().activeCompanyId;
-
-                if (!companyId) {
-                    set({ workspaces: [] });
-                    return;
-                }
-
-                const workspaces = await companyRepo.getWorkspaces(companyId);
-                set({ workspaces });
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to load workspaces',
-                });
-            }
-        },
-
-        // ======================================================
-        // LOAD ACTIVITY
-        // ======================================================
-
-        loadActivity: () => {
-            try {
-                const companyId = get().activeCompanyId;
-                if (!companyId) return;
-
-                const activity = companyRepo.getActivity(companyId);
-                set({ activity });
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to load activity',
-                });
-            }
-        },
-
-        // ======================================================
-        // LOAD METRICS
-        // ======================================================
-
-        loadMetrics: async () => {
-            try {
-                const companyId = get().activeCompanyId;
-
-                if (!companyId) {
-                    set({ metrics: null });
-                    return;
-                }
-
-                const metrics = await companyRepo.getMetrics(companyId);
-                set({ metrics });
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to load metrics',
-                });
-            }
-        },
-
-        // ======================================================
-        // SWITCH COMPANY - WITH AUTO WORKSPACE
-        // ======================================================
-
-        switchCompany: async (companyId: string) => {
-            const exists = get().companies.some((c) => c.id === companyId);
-
-            if (!exists) {
-                console.warn(`Company ${companyId} not found`);
                 return;
             }
 
+            localStorage.setItem(
+                'engineeros_active_company_v2',
+                activeCompanyId
+            );
+
+            const company = await companyRepo.getCompany(activeCompanyId);
+
+            if (!company) {
+                throw new Error('The selected company could not be found.');
+            }
+
+            await companyRepo.ensureWorkspace(activeCompanyId);
+
+            const [
+                workspaces,
+                members,
+                activity,
+                metrics,
+            ] = await Promise.all([
+                companyRepo.getWorkspaces(activeCompanyId),
+                companyRepo.getMembers(activeCompanyId),
+                companyRepo.getActivity(activeCompanyId),
+                companyRepo.getMetrics(activeCompanyId),
+            ]);
+
+            set({
+                companies,
+                activeCompanyId,
+                company,
+                workspaces,
+                members,
+                activity,
+                metrics,
+                loading: false,
+                error: null,
+            });
+
+            console.log('[CompanyStore] Company data loaded from Supabase.');
+
+        } catch (error) {
+            console.error('[CompanyStore] loadAll failed:', error);
+
+            set({
+                loading: false,
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load company data',
+            });
+        }
+    },
+
+    // ======================================================
+    // LOAD COMPANIES
+    // ======================================================
+
+    loadCompanies: async () => {
+        try {
             set({ loading: true, error: null });
-            localStorage.setItem('engineeros_active_company_v2', companyId);
 
-            try {
-                const company = await companyRepo.getCompany(companyId);
+            const companies = await companyRepo.getCompanies();
 
-                // ✅ Use ensureWorkspace
-                const workspace = await companyRepo.ensureWorkspace(companyId);
-                const workspaces = [workspace];
+            set({
+                companies,
+                loading: false,
+                error: null,
+            });
+        } catch (error) {
+            set({
+                loading: false,
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load companies',
+            });
+        }
+    },
 
-                set({
-                    activeCompanyId: companyId,
-                    company,
-                    workspaces,
-                    loading: false,
-                    error: null,
-                });
+    // ======================================================
+    // LOAD ONE COMPANY
+    // ======================================================
 
-                console.log(`✅ Switched to company: ${company?.name} (${companyId})`);
-                console.log('📚 Workspaces loaded:', workspaces);
+    loadCompany: async (companyId: string) => {
+        try {
+            set({ loading: true, error: null });
 
-            } catch (error) {
-                console.error('[CompanyStore] switchCompany failed:', error);
-                set({
-                    loading: false,
-                    error: error instanceof Error ? error.message : 'Failed to switch company',
-                });
+            const company = await companyRepo.getCompany(companyId);
+
+            set({
+                company,
+                loading: false,
+                error: null,
+            });
+        } catch (error) {
+            set({
+                loading: false,
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load company',
+            });
+        }
+    },
+
+    // ======================================================
+    // LOAD MEMBERS
+    // ======================================================
+
+    loadMembers: async () => {
+        try {
+            const companyId = get().activeCompanyId;
+
+            if (!companyId) {
+                set({ members: [] });
+                return;
             }
-        },
 
-        // ======================================================
-        // CREATE COMPANY - WITH AUTO WORKSPACE
-        // ======================================================
+            const members = await companyRepo.getMembers(companyId);
 
-        createCompany: async (
-            company: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>
-        ) => {
-            try {
-                set({ loading: true, error: null });
+            set({ members, error: null });
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load members',
+            });
+        }
+    },
 
-                const newCompany = await companyRepo.createCompany(company);
+    // ======================================================
+    // LOAD WORKSPACES
+    // ======================================================
 
-                set((state) => ({
-                    companies: [...state.companies, newCompany],
-                }));
+    loadWorkspaces: async () => {
+        try {
+            const companyId = get().activeCompanyId;
 
-                // ✅ switchCompany will auto-create workspace
-                await get().switchCompany(newCompany.id);
-
-                console.log(`✅ Company created: ${newCompany.name} (${newCompany.id})`);
-
-            } catch (error) {
-                set({
-                    loading: false,
-                    error: error instanceof Error ? error.message : 'Failed to create company',
-                });
+            if (!companyId) {
+                set({ workspaces: [] });
+                return;
             }
-        },
 
-        // ======================================================
-        // UPDATE COMPANY
-        // ======================================================
+            const workspaces = await companyRepo.getWorkspaces(companyId);
 
-        updateCompany: (company) => {
-            try {
-                const updated = companyRepo.updateCompany(company);
+            set({ workspaces, error: null });
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load workspaces',
+            });
+        }
+    },
 
-                set((state) => ({
-                    companies: state.companies.map((c) =>
-                        c.id === updated.id ? updated : c
-                    ),
-                    company: updated,
-                    error: null,
-                }));
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to update company',
-                });
+    // ======================================================
+    // LOAD ACTIVITY
+    // ======================================================
+
+    loadActivity: async () => {
+        try {
+            const companyId = get().activeCompanyId;
+
+            if (!companyId) {
+                set({ activity: [] });
+                return;
             }
-        },
 
-        // ======================================================
-        // MEMBERS
-        // ======================================================
+            const activity = await companyRepo.getActivity(companyId);
 
-        addMember: (member) => {
-            try {
-                const companyId = get().activeCompanyId;
+            set({ activity, error: null });
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load activity',
+            });
+        }
+    },
 
-                if (!companyId) {
-                    throw new Error('No company loaded');
-                }
+    // ======================================================
+    // LOAD METRICS
+    // ======================================================
 
-                const newMember = companyRepo.addMember(companyId, member);
+    loadMetrics: async () => {
+        try {
+            const companyId = get().activeCompanyId;
 
-                set((state) => ({
-                    members: [...state.members, newMember],
-                }));
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to add member',
-                });
+            if (!companyId) {
+                set({ metrics: null });
+                return;
             }
-        },
 
-        removeMember: (memberId) => {
-            try {
-                companyRepo.removeMember(memberId);
+            const metrics = await companyRepo.getMetrics(companyId);
 
-                set((state) => ({
-                    members: state.members.filter((m) => m.id !== memberId),
-                }));
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to remove member',
-                });
+            set({ metrics, error: null });
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to load metrics',
+            });
+        }
+    },
+
+    // ======================================================
+    // SWITCH COMPANY
+    // ======================================================
+
+    switchCompany: async (companyId: string) => {
+        const exists = get().companies.some(
+            (company) => company.id === companyId
+        );
+
+        if (!exists) {
+            set({ error: 'You do not have access to this company.' });
+            return;
+        }
+
+        set({ loading: true, error: null });
+
+        try {
+            const company = await companyRepo.getCompany(companyId);
+
+            if (!company) {
+                throw new Error('Company not found or access denied.');
             }
-        },
 
-        // ======================================================
-        // ACTIVITY
-        // ======================================================
+            await companyRepo.ensureWorkspace(companyId);
 
-        addActivity: (type, message, metadata) => {
-            try {
-                const companyId = get().activeCompanyId;
+            const [
+                workspaces,
+                members,
+                activity,
+                metrics,
+            ] = await Promise.all([
+                companyRepo.getWorkspaces(companyId),
+                companyRepo.getMembers(companyId),
+                companyRepo.getActivity(companyId),
+                companyRepo.getMetrics(companyId),
+            ]);
 
-                if (!companyId) return;
+            localStorage.setItem(
+                'engineeros_active_company_v2',
+                companyId
+            );
 
-                const member = get().members[0];
+            set({
+                activeCompanyId: companyId,
+                company,
+                workspaces,
+                members,
+                activity,
+                metrics,
+                loading: false,
+                error: null,
+            });
 
-                const activity = companyRepo.addActivity(
-                    companyId,
-                    type,
-                    message,
-                    member?.userId || 'system',
-                    member?.name || 'System',
-                    metadata
-                );
+            console.log('[CompanyStore] Switched company:', company.name);
 
-                set({ activity });
-            } catch (error) {
-                set({
-                    error: error instanceof Error ? error.message : 'Failed to add activity',
-                });
+        } catch (error) {
+            console.error('[CompanyStore] switchCompany failed:', error);
+
+            set({
+                loading: false,
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to switch company',
+            });
+        }
+    },
+
+    // ======================================================
+    // CREATE COMPANY
+    // ======================================================
+
+    createCompany: async (company) => {
+        set({ loading: true, error: null });
+
+        try {
+            const newCompany = await companyRepo.createCompany(company);
+
+            set((state) => ({
+                companies: [...state.companies, newCompany],
+            }));
+
+            await get().switchCompany(newCompany.id);
+
+            if (get().error) {
+                throw new Error(get().error || 'Company created but could not be opened.');
             }
-        },
-    })
-);
+
+            console.log('[CompanyStore] Company created:', newCompany.id);
+
+        } catch (error) {
+            set({
+                loading: false,
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to create company',
+            });
+        }
+    },
+
+    // ======================================================
+    // UPDATE COMPANY
+    // ======================================================
+
+    updateCompany: async (company) => {
+        try {
+            const updated = await companyRepo.updateCompany(company);
+
+            set((state) => ({
+                companies: state.companies.map((item) =>
+                    item.id === updated.id ? updated : item
+                ),
+                company:
+                    state.activeCompanyId === updated.id
+                        ? updated
+                        : state.company,
+                error: null,
+            }));
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to update company',
+            });
+        }
+    },
+
+    // ======================================================
+    // ADD MEMBER
+    // ======================================================
+
+    addMember: async (member) => {
+        try {
+            const companyId = get().activeCompanyId;
+
+            if (!companyId) {
+                throw new Error('No company is currently selected.');
+            }
+
+            const newMember = await companyRepo.addMember(
+                companyId,
+                member
+            );
+
+            set((state) => ({
+                members: [...state.members, newMember],
+                error: null,
+            }));
+
+            await get().loadMetrics();
+
+        } catch (error) {
+            const message = error instanceof Error
+                ? error.message
+                : 'Failed to add member';
+
+            set({ error: message });
+            throw error;
+        }
+    },
+
+    // ======================================================
+    // REMOVE MEMBER
+    // ======================================================
+
+    removeMember: async (memberId) => {
+        try {
+            await companyRepo.removeMember(memberId);
+
+            set((state) => ({
+                members: state.members.filter(
+                    (member) => member.id !== memberId
+                ),
+                error: null,
+            }));
+
+            await get().loadMetrics();
+
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to remove member',
+            });
+        }
+    },
+
+    // ======================================================
+    // ADD ACTIVITY
+    // ======================================================
+
+    addActivity: async (type, message, metadata) => {
+        try {
+            const companyId = get().activeCompanyId;
+
+            if (!companyId) return;
+
+            const newActivity = await companyRepo.addActivity(
+                companyId,
+                type,
+                message,
+                metadata
+            );
+
+            set((state) => ({
+                activity: [newActivity, ...state.activity],
+                error: null,
+            }));
+
+        } catch (error) {
+            set({
+                error: error instanceof Error
+                    ? error.message
+                    : 'Failed to add activity',
+            });
+        }
+    },
+}));

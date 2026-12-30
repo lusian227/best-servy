@@ -1,2 +1,2 @@
 ﻿// TODO: Implement this hook
-export {};
+export { };

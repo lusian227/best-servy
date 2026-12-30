@@ -26,7 +26,7 @@ import type {
     ProcurementStatus,
 } from '../domain';
 
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 
 interface SupplierProcurementPageProps {
     supplierCompanyId: string;

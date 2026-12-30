@@ -32,7 +32,7 @@ import type {
     EvidenceType,
 } from '../domain';
 
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 
 import { supabase } from '../../../lib/supabase';
 

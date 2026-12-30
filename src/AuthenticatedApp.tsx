@@ -59,7 +59,14 @@ import CompanyDashboard from './pages/Company/CompanyDashboard';
 
 import { ProcurementPage } from './modules/procurement/pages/ProcurementPage';
 import { SupplierProcurementPage } from './modules/procurement/pages/SupplierProcurementPage';
-import { SupplierProcurementDetail } from './modules/procurement/pages/SupplierProcurementDetail';
+import { SupplierProcurementDetail } from './modules/procurement/pages/SupplierProcurementDetail.tsx';
+
+// ============================================================
+// SERVICES
+// ============================================================
+
+import ServicesPage from './modules/services/pages/ServicesPage';
+
 
 // ============================================================
 // RECORDS
@@ -68,7 +75,7 @@ import { SupplierProcurementDetail } from './modules/procurement/pages/SupplierP
 import { RecordsPage } from './modules/records/pages/RecordsPage';
 import { useRecordStore } from './modules/records/store/recordStore';
 import { RecordService } from './modules/records/services/RecordService';
-
+import { useServiceStore } from './modules/services/store/serviceStore';
 // ============================================================
 // WORK ITEMS
 // ============================================================
@@ -164,6 +171,7 @@ export default function App() {
 
   const {
     activeCompanyId,
+    companies,
     workspaces,
     loadAll: loadCompanyAll,
   } = useCompanyStore();
@@ -571,6 +579,59 @@ export default function App() {
   ]);
 
   // ==========================================================
+  // SERVICES DATA LOADING
+  // ==========================================================
+
+  const loadGlobalServiceData =
+    useServiceStore.getState().loadGlobalData;
+
+  const loadCompanyServiceData =
+    useServiceStore.getState().loadCompanyData;
+
+  const clearCompanyServiceData =
+    useServiceStore.getState().clearCompanyData;
+
+  // Load global service catalogue after authentication.
+  useEffect(() => {
+    if (
+      !authInitialized ||
+      !authUser ||
+      !profile ||
+      profile.role === 'pending'
+    ) {
+      return;
+    }
+
+    void loadGlobalServiceData();
+  }, [
+    authInitialized,
+    authUser?.id,
+    profile?.role,
+    loadGlobalServiceData,
+  ]);
+
+  // Load services belonging to the active company.
+  useEffect(() => {
+    if (
+      !authUser ||
+      !profile ||
+      profile.role === 'pending' ||
+      !activeCompanyId
+    ) {
+      clearCompanyServiceData();
+      return;
+    }
+
+    void loadCompanyServiceData(activeCompanyId);
+  }, [
+    authUser?.id,
+    profile?.role,
+    activeCompanyId,
+    loadCompanyServiceData,
+    clearCompanyServiceData,
+  ]);
+
+  // ==========================================================
   // LOAD PROJECTS BY WORKSPACE
   //
   // THIS IS THE ONLY AUTOMATIC PROJECT LOAD.
@@ -816,10 +877,9 @@ export default function App() {
       saveLesson(lesson);
     };
 
-  const handleSaveListing =
-    (listing: any) => {
-      saveListing(listing);
-    };
+  const handleSaveListing = async (listing: any): Promise<void> => {
+    await saveListing(listing);
+  };
 
   const handleSaveDrawing =
     (drawing: any) => {
@@ -1546,10 +1606,15 @@ export default function App() {
               MARKETPLACE
           ==================================================== */}
 
-          {activeWorld ===
-            'marketplace' && (
-              <EngineeringMarketplace />
-            )}
+          {activeWorld === 'marketplace' && (
+            <EngineeringMarketplace
+              listings={listings}
+              onSaveListing={handleSaveListing}
+              currentUserId={authUser?.id ?? ''}
+              companies={companies}
+              activeCompanyId={activeCompanyId}
+            />
+          )}
 
           {/* ====================================================
               AI
@@ -1779,6 +1844,14 @@ export default function App() {
                 />
               )}
             </div>
+          )}
+
+          {/* ====================================================
+    SERVICES
+==================================================== */}
+
+          {activeWorld === 'services' && (
+            <ServicesPage />
           )}
 
         </main>

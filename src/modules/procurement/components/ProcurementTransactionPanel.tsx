@@ -13,7 +13,7 @@ import {
     Camera,
     Trash2,
 } from 'lucide-react';
-import { useProcurement } from '../hooks/useProcurement';
+import { useProcurement } from '../hooks/useProcurement.ts';
 import { DeliveryModal } from './DeliveryModal';
 import { PaymentModal } from './PaymentModal';
 import { EvidenceUpload } from './EvidenceUpload';

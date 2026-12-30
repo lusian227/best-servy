@@ -2,6 +2,7 @@
 
 import { supabase } from '../../lib/supabase';
 import { IStorageProvider, IFileInfo } from './IStorageProvider';
+import { generateUUID } from '../../utils/uuid';
 
 export class SupabaseStorageProvider implements IStorageProvider {
     constructor(private readonly bucket: string = 'records') { }
@@ -18,7 +19,7 @@ export class SupabaseStorageProvider implements IStorageProvider {
             .getPublicUrl(path);
 
         return {
-            id: crypto.randomUUID(),
+           id: generateUUID(),  // ✅ CORRECT
             name: file.name,
             size: file.size,
             mimeType: file.type,

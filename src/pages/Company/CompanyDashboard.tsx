@@ -10,6 +10,8 @@ import { CompanySwitcher } from '../../components/company/CompanySwitcher';
 import { CompanyFormModal } from '../../components/company/CompanyFormModal';
 import { Users, Activity, Plus, Layers } from 'lucide-react';
 
+
+
 interface CompanyDashboardProps {
   onNavigate: (world: string, context?: any) => void;
   onOpenProject: (project: any) => void;
@@ -44,28 +46,123 @@ export function CompanyDashboard({
     createCompany,
     addMember,
     removeMember,
+    loadMembers,
   } = useCompanyStore();
 
   // ============================================================
   // HANDLERS
   // ============================================================
 
-  const handleAddMember = () => {
-    const name = prompt('Enter member name:');
-    if (!name) return;
+  const handleAddMember = async () => {
+    try {
+      // 1. Get basic member details
+      const name = prompt('Enter member full name:');
+      if (!name?.trim()) return;
 
-    const email = prompt('Enter member email:') || `${name.toLowerCase().replace(/\s/g, '.')}@engineeros.com`;
-    const role = prompt('Enter role (admin/manager/engineer/viewer):') || 'engineer';
+      const email = prompt('Enter member email address:');
+      if (!email?.trim()) return;
 
-    addMember({
-      userId: `user-${Date.now()}`,
-      name,
-      email,
-      role: role as any,
-      title: prompt('Enter title:') || 'Engineer',
-      department: prompt('Enter department:') || 'Engineering',
-      joinedAt: new Date().toISOString(),
-    });
+      const normalizedEmail = email.trim().toLowerCase();
+
+      // Basic email validation
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        alert('Please enter a valid email address.');
+        return;
+      }
+
+      // 2. Get company access role
+      const role = (
+        prompt('Enter company access role (manager/engineer/viewer):') ||
+        'engineer'
+      ).trim().toLowerCase();
+
+      if (!['manager', 'engineer', 'viewer'].includes(role)) {
+        alert('Invalid role. Choose manager, engineer, or viewer.');
+        return;
+      }
+
+      // 3. Get professional details
+      const title = prompt('Enter professional title (optional):') || '';
+      const department =
+        prompt('Enter department (optional):') || '';
+
+      // 4. Get workforce categories
+      const availableCategories = [
+        'Engineer',
+        'Architect',
+        'Quantity Surveyor',
+        'Technician',
+        'Site Supervisor',
+        'Skilled Worker',
+        'General Worker',
+        'Site Manager',
+        'Security Personnel',
+        'Driver',
+        'Operator',
+        'Casual Worker',
+      ];
+
+      const categoriesInput = prompt(
+        `Enter workforce categories separated by commas.\n\nAvailable categories:\n${availableCategories.join(', ')}\n\nLeave blank if not applicable.`
+      );
+
+      const workforceCategories = categoriesInput
+        ? categoriesInput
+          .split(',')
+          .map((category) => category.trim())
+          .filter((category) =>
+            availableCategories.includes(category)
+          )
+        : [];
+
+      // Remove duplicate categories
+      const uniqueCategories = [...new Set(workforceCategories)];
+
+      // 5. Select primary workforce category
+      let primaryWorkforceCategory: string | undefined;
+
+      if (uniqueCategories.length > 0) {
+        const selectedPrimary = prompt(
+          `Enter the primary category:\n\n${uniqueCategories.join(', ')}`
+        );
+
+        if (
+          selectedPrimary &&
+          uniqueCategories.includes(selectedPrimary.trim())
+        ) {
+          primaryWorkforceCategory = selectedPrimary.trim();
+        } else {
+          primaryWorkforceCategory = uniqueCategories[0];
+        }
+      }
+
+      // 6. Add member.
+      // The database triggers will link an existing verified account
+      // automatically. Otherwise, the person remains pending.
+      await addMember({
+        userId: undefined,
+        name: name.trim(),
+        email: normalizedEmail,
+        role: role as 'manager' | 'engineer' | 'viewer',
+        title: title.trim() || undefined,
+        department: department.trim() || undefined,
+        workforceCategories: uniqueCategories,
+        primaryWorkforceCategory,
+        joinedAt: new Date().toISOString(),
+      });
+
+      // 7. Reload members to get the final database state
+      await loadMembers();
+
+      alert('Member added successfully. Check the People section.');
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'An unexpected error occurred while adding the member.';
+
+      alert(message);
+    }
   };
 
   // ============================================================

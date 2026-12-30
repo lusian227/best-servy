@@ -1,4 +1,4 @@
-// src/contexts/AuthContext.tsx
+﻿// src/contexts/AuthContext.tsx
 
 import React, {
     createContext,
@@ -325,7 +325,7 @@ export function AuthProvider({
         const cleanEmail = email.trim().toLowerCase();
         const cleanName = name.trim();
 
-        console.log('🔐 EngineerOS signup attempt:', {
+        console.log('≡ƒöÉ EngineerOS signup attempt:', {
             email: cleanEmail,
             name: cleanName,
             passwordLength: password.length,
@@ -355,9 +355,9 @@ export function AuthProvider({
             },
         });
 
-        // ✅ DIAGNOSTIC LOGGING - CRITICAL FOR DEBUGGING
+        // Γ£à DIAGNOSTIC LOGGING - CRITICAL FOR DEBUGGING
         if (error) {
-            console.error('❌ SUPABASE SIGNUP FAILED', {
+            console.error('Γ¥î SUPABASE SIGNUP FAILED', {
                 message: error.message,
                 status: error.status,
                 name: error.name,
@@ -368,7 +368,7 @@ export function AuthProvider({
             throw error;
         }
 
-        console.log('✅ Supabase signup accepted:', {
+        console.log('Γ£à Supabase signup accepted:', {
             userId: data.user?.id,
             sessionCreated: !!data.session,
         });
@@ -381,7 +381,7 @@ export function AuthProvider({
 
         // Email confirmation enabled: user exists but session may be null
         if (data.user && !data.session) {
-            console.log('📧 Signup successful. Email confirmation is required.');
+            console.log('≡ƒôº Signup successful. Email confirmation is required.');
             return;
         }
     };

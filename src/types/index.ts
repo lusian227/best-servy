@@ -44,7 +44,8 @@ export type World =
   | 'company'
   | 'records'
   | 'procurement'
-  | 'supplier_procurement';  // ✅ ADD THIS
+  | 'supplier_procurement'
+  | 'services';
 
 export interface TimelineEntry {
   id: string;

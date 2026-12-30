@@ -8,6 +8,7 @@ import {
     FileText,
     ShoppingBag,
     Truck,
+    Briefcase,
 } from 'lucide-react';
 
 import type { World } from '../types';
@@ -72,4 +73,12 @@ export const navItems: Array<{
             icon: Truck,
             path: '/supplier-procurement',
         },
+
+        {
+            id: 'services',
+            label: 'Services',
+            icon: Briefcase,
+            path: '/services',
+        },
+
     ];

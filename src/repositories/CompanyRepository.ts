@@ -2,8 +2,6 @@
 
 import { supabase } from '../lib/supabase';
 
-import { generateUUID } from '../utils/uuid';
-
 import {
   Company,
   CompanyMember,
@@ -13,14 +11,6 @@ import {
 } from '../types/company';
 
 import {
-  loadCompanies,
-  saveCompany,
-  loadCompanyMembers,
-  saveCompanyMember,
-  deleteCompanyMember,
-  loadCompanyWorkspaces,
-  loadCompanyActivity,
-  addCompanyActivity,
   getProjects,
   getDecisions,
 } from '../lib/storage';
@@ -36,280 +26,325 @@ export class CompanyRepository {
   private recordService = new RecordService();
 
   // ==========================================================
-  // CURRENT USER
+  // AUTHENTICATED USER
   // ==========================================================
 
-  private async getCurrentUserId(): Promise<string | null> {
-    try {
-      const { data, error } = await supabase.auth.getUser();
+  private async getCurrentUserId(): Promise<string> {
+    const { data, error } = await supabase.auth.getUser();
 
-      if (error) {
-        console.warn('[CompanyRepository] Supabase auth error:', error.message);
-        return null;
-      }
-
-      if (!data.user) {
-        console.warn('[CompanyRepository] No authenticated Supabase user.');
-        return null;
-      }
-
-      return data.user.id;
-    } catch (error) {
-      console.warn('[CompanyRepository] Failed to get current user:', error);
-      return null;
+    if (error || !data.user) {
+      throw new Error(
+        error?.message || 'You must be signed in to access company data.'
+      );
     }
+
+    return data.user.id;
   }
 
   // ==========================================================
   // COMPANIES
   // ==========================================================
 
-  async getCompanies(userId?: string): Promise<Company[]> {
-    const supabaseUserId = await this.getCurrentUserId();
+  async getCompanies(): Promise<Company[]> {
+    const { data, error } = await supabase
+      .from('companies')
+      .select('*')
+      .order('created_at', { ascending: true });
 
-    if (supabaseUserId) {
-      try {
-        const { data, error } = await supabase
-          .from('companies')
-          .select('*')
-          .eq('owner_id', supabaseUserId)
-          .order('created_at', { ascending: true });
-
-        if (!error && data && data.length > 0) {
-          return data.map(this.mapCompany);
-        }
-      } catch (error) {
-        console.warn('[CompanyRepository] Supabase query failed, falling back to localStorage:', error);
-      }
+    if (error) {
+      throw new Error(`Failed to load companies: ${error.message}`);
     }
 
-    const effectiveUserId =
-      supabaseUserId ||
-      userId ||
-      localStorage.getItem('engineeros_current_user_id');
-
-    if (!effectiveUserId) {
-      console.warn('[CompanyRepository] getCompanies called without authenticated user ID.');
-      return [];
-    }
-
-    const allCompanies = loadCompanies();
-    return allCompanies.filter((company) => company.ownerId === effectiveUserId);
+    return (data || []).map((row) => this.mapCompany(row));
   }
 
   async getCompany(companyId: string): Promise<Company | null> {
-    try {
-      const { data, error } = await supabase
-        .from('companies')
-        .select('*')
-        .eq('id', companyId)
-        .maybeSingle();
+    const { data, error } = await supabase
+      .from('companies')
+      .select('*')
+      .eq('id', companyId)
+      .maybeSingle();
 
-      if (!error && data) {
-        return this.mapCompany(data);
-      }
-    } catch (error) {
-      console.warn('[CompanyRepository] Supabase query failed, falling back to localStorage:', error);
+    if (error) {
+      throw new Error(`Failed to load company: ${error.message}`);
     }
 
-    const companies = loadCompanies();
-    return companies.find((company) => company.id === companyId) ?? null;
+    return data ? this.mapCompany(data) : null;
   }
 
   async createCompany(
-    company: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>,
-    userId?: string
+    company: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<Company> {
-    try {
-      const supabaseUserId = await this.getCurrentUserId();
-
-      if (supabaseUserId) {
-        const { data, error } = await supabase
-          .from('companies')
-          .insert({
-            owner_id: supabaseUserId,
-            name: company.name,
-            description: company.description || null,
-            industry: company.industry || null,
-            email: company.email || null,
-            phone: company.phone || null,
-            address: company.address || null,
-            logo_url: company.logo || null,
-          })
-          .select('*')
-          .single();
-
-        if (!error && data) {
-          return this.mapCompany(data);
-        }
-      }
-    } catch (error) {
-      console.warn('[CompanyRepository] Supabase insert failed, falling back to localStorage:', error);
-    }
-
-    const effectiveUserId = userId || localStorage.getItem('engineeros_current_user_id');
-
-    if (!effectiveUserId) {
-      throw new Error('Cannot create company without authenticated user ID.');
-    }
-
-    const newCompany: Company = {
-      ...company,
-      ownerId: effectiveUserId,
-      id: `company-${generateUUID()}`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const companies = saveCompany(newCompany);
-    const created = companies.find((item) => item.id === newCompany.id);
-
-    if (!created) {
-      throw new Error('Company was not persisted correctly.');
-    }
-
-    return created;
-  }
-
-  updateCompany(company: Company): Company {
-    const updated = saveCompany(company);
-    return updated.find((item) => item.id === company.id)!;
-  }
-
-  async getCompaniesByUser(userId: string): Promise<Company[]> {
-    return this.getCompanies(userId);
-  }
-
-  // ==========================================================
-  // MEMBERS
-  // ==========================================================
-
-  getMembers(companyId: string): CompanyMember[] {
-    return loadCompanyMembers(companyId);
-  }
-
-  addMember(
-    companyId: string,
-    member: Omit<CompanyMember, 'id' | 'companyId'>
-  ): CompanyMember {
-    const newMember: CompanyMember = {
-      ...member,
-      id: `member-${generateUUID()}`,
-      companyId,
-    };
-
-    saveCompanyMember(newMember);
-    return newMember;
-  }
-
-  removeMember(memberId: string): void {
-    deleteCompanyMember(memberId);
-  }
-
-  // ==========================================================
-  // WORKSPACES - FIXED: Always ensures workspace exists in DB
-  // ==========================================================
-
-  async getWorkspaces(
-    companyId: string
-  ): Promise<CompanyWorkspace[]> {
-    if (!companyId) {
-      return [];
-    }
-
-    try {
-      const { data, error } = await supabase
-        .from('workspaces')
-        .select('*')
-        .eq('company_id', companyId)
-        .order('created_at', {
-          ascending: true,
-        });
-
-      if (error) {
-        console.error(
-          '[CompanyRepository] Failed to load workspaces from Supabase:',
-          error
-        );
-
-        throw error;
-      }
-
-      // IMPORTANT:
-      // If Supabase successfully responds with no workspaces,
-      // return an empty array.
-      //
-      // Do NOT silently use an old localStorage workspace here.
-      if (!data || data.length === 0) {
-        console.log(
-          '[CompanyRepository] No Supabase workspaces found for company:',
-          companyId
-        );
-
-        return [];
-      }
-
-      console.log(
-        '[CompanyRepository] Loaded workspaces from Supabase:',
-        data.map((workspace) => workspace.id)
-      );
-
-      return data.map(
-        this.mapWorkspace
-      );
-    } catch (error) {
-      console.warn(
-        '[CompanyRepository] Supabase workspace query failed:',
-        error
-      );
-
-      // Only fall back to localStorage when Supabase itself
-      // actually fails, for example offline mode.
-      return loadCompanyWorkspaces(
-        companyId
-      );
-    }
-  }
-
-  async createWorkspace(
-    workspace: Omit<CompanyWorkspace, 'updatedAt'>
-  ): Promise<CompanyWorkspace> {
-    if (!workspace.companyId) {
-      console.error('[CompanyRepository] Cannot create workspace without a companyId:', workspace);
-      throw new Error('companyId is required to create a workspace.');
-    }
-
-    const workspaceId = workspace.id || generateUUID();
+    const userId = await this.getCurrentUserId();
 
     const { data, error } = await supabase
-      .from('workspaces')
+      .from('companies')
       .insert({
-        id: workspaceId,
-        company_id: workspace.companyId,
-        name: workspace.name,
-        description: workspace.description || '',
+        owner_id: userId,
+        name: company.name,
+        description: company.description || null,
+        industry: company.industry || null,
+        email: company.email || null,
+        phone: company.phone || null,
+        address: company.address || null,
+        logo_url: company.logo || null,
       })
       .select('*')
       .single();
 
     if (error) {
-      console.error('[CompanyRepository] Supabase workspace insert failed:', error);
-      throw new Error(`Failed to create workspace in database: ${error.message}`);
+      throw new Error(`Failed to create company: ${error.message}`);
     }
 
-    console.log('✅ Workspace created in Supabase:', data.id);
-
-    const mappedWorkspace = this.mapWorkspace(data);
-    const allStored = JSON.parse(
-      localStorage.getItem('engineeros_company_workspaces_v1') || '[]'
-    );
-    const updated = [mappedWorkspace, ...allStored.filter((w: any) => w.companyId !== workspace.companyId)];
-    localStorage.setItem('engineeros_company_workspaces_v1', JSON.stringify(updated));
-
-    return mappedWorkspace;
+    return this.mapCompany(data);
   }
 
-  // ✅ NEW: Ensure workspace exists, create if missing
+  async updateCompany(company: Company): Promise<Company> {
+    const { data, error } = await supabase
+      .from('companies')
+      .update({
+        name: company.name,
+        description: company.description || null,
+        industry: company.industry || null,
+        email: company.email || null,
+        phone: company.phone || null,
+        address: company.address || null,
+        logo_url: company.logo || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', company.id)
+      .select('*')
+      .single();
+
+    if (error) {
+      throw new Error(`Failed to update company: ${error.message}`);
+    }
+
+    return this.mapCompany(data);
+  }
+
+  async getCompaniesByUser(_userId?: string): Promise<Company[]> {
+    // RLS determines which companies the authenticated user can see.
+    return this.getCompanies();
+  }
+
+  // ==========================================================
+  // COMPANY MEMBERS
+  // ==========================================================
+
+  async getMembers(companyId: string): Promise<CompanyMember[]> {
+    const { data, error } = await supabase
+      .from('company_members')
+      .select('*')
+      .eq('company_id', companyId)
+      .order('joined_at', { ascending: true });
+
+    if (error) {
+      throw new Error(`Failed to load company members: ${error.message}`);
+    }
+
+    const members = data || [];
+
+    if (members.length === 0) {
+      return [];
+    }
+
+    // Only authenticated members have user profile IDs.
+    const userIds = [
+      ...new Set(
+        members
+          .map((member) => member.user_id)
+          .filter((id): id is string => Boolean(id))
+      ),
+    ];
+
+    let profileMap = new Map<string, any>();
+
+    if (userIds.length > 0) {
+      const { data: profiles, error: profileError } = await supabase
+        .from('user_profiles')
+        .select('id, name, email, department, role')
+        .in('id', userIds);
+
+      if (profileError) {
+        throw new Error(
+          `Failed to load member profiles: ${profileError.message}`
+        );
+      }
+
+      profileMap = new Map(
+        (profiles || []).map((profile) => [profile.id, profile])
+      );
+    }
+
+    return members.map((member) => {
+      const profile = member.user_id
+        ? profileMap.get(member.user_id)
+        : undefined;
+
+      return {
+        id: member.id,
+        companyId: member.company_id,
+        userId: member.user_id || undefined,
+
+        // Prefer profile information, with database fallback.
+        name: profile?.name || member.name || undefined,
+        email: profile?.email || member.email || undefined,
+        title: member.title || undefined,
+        department: profile?.department || member.department || undefined,
+
+        // Company access role.
+        role: member.role as CompanyMember['role'],
+
+        // Workforce classification.
+        workforceCategories: Array.isArray(member.workforce_categories)
+          ? member.workforce_categories
+          : [],
+
+        primaryWorkforceCategory:
+          member.primary_workforce_category || undefined,
+
+        joinedAt: member.joined_at,
+      };
+    });
+  }
+
+  async addMember(
+    companyId: string,
+    member: Omit<CompanyMember, 'id' | 'companyId'>
+  ): Promise<CompanyMember> {
+    if (!['manager', 'engineer', 'viewer'].includes(member.role)) {
+      throw new Error(
+        'Choose manager, engineer, or viewer as the company access role.'
+      );
+    }
+
+    const name = member.name?.trim();
+    const email = member.email?.trim().toLowerCase();
+
+    // A person without an EngineerOS account must have a name and email.
+    if (!member.userId && (!name || !email)) {
+      throw new Error(
+        'Name and email are required for a pending workforce member.'
+      );
+    }
+
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
+
+    const currentUserId = authData.user?.id;
+
+    const { data: delegation, error: delegationError } = await supabase
+      .from('company_member_delegations')
+      .select('company_id, user_id, can_add_members, is_active')
+      .eq('company_id', companyId)
+      .eq('user_id', currentUserId || '')
+      .maybeSingle();
+
+    console.log('[ADD MEMBER DIAGNOSTIC]', {
+      companyId,
+      currentUserId,
+      authError: authError?.message,
+      delegation,
+      delegationError: delegationError?.message,
+    });
+
+    const { data, error } = await supabase
+      .from('company_members')
+      .insert({
+        company_id: companyId,
+        user_id: member.userId || null,
+        name: name || null,
+        email: email || null,
+        title: member.title || null,
+        department: member.department || null,
+        role: member.role,
+        workforce_categories: member.workforceCategories || [],
+        primary_workforce_category:
+          member.primaryWorkforceCategory || null,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      throw new Error(`Failed to add company member: ${error.message}`);
+    }
+
+    return {
+      id: data.id,
+      companyId: data.company_id,
+      userId: data.user_id || undefined,
+      name: data.name || undefined,
+      email: data.email || undefined,
+      title: data.title || undefined,
+      department: data.department || undefined,
+      role: data.role as CompanyMember['role'],
+      workforceCategories: Array.isArray(data.workforce_categories)
+        ? data.workforce_categories
+        : [],
+      primaryWorkforceCategory:
+        data.primary_workforce_category || undefined,
+      joinedAt: data.joined_at,
+    };
+  }
+
+  async removeMember(memberId: string): Promise<void> {
+    const { error } = await supabase
+      .from('company_members')
+      .delete()
+      .eq('id', memberId);
+
+    if (error) {
+      throw new Error(`Failed to remove company member: ${error.message}`);
+    }
+  }
+
+  // ==========================================================
+  // WORKSPACES
+  // ==========================================================
+
+  async getWorkspaces(
+    companyId: string
+  ): Promise<CompanyWorkspace[]> {
+    if (!companyId) return [];
+
+    const { data, error } = await supabase
+      .from('workspaces')
+      .select('*')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      throw new Error(`Failed to load workspaces: ${error.message}`);
+    }
+
+    return (data || []).map((row) => this.mapWorkspace(row));
+  }
+
+  async createWorkspace(
+    workspace: Omit<CompanyWorkspace, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<CompanyWorkspace> {
+    if (!workspace.companyId) {
+      throw new Error('companyId is required to create a workspace.');
+    }
+
+    const { data, error } = await supabase
+      .from('workspaces')
+      .insert({
+        company_id: workspace.companyId,
+        name: workspace.name,
+        description: workspace.description || null,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      throw new Error(`Failed to create workspace: ${error.message}`);
+    }
+
+    return this.mapWorkspace(data);
+  }
+
   async ensureWorkspace(companyId: string): Promise<CompanyWorkspace> {
     const workspaces = await this.getWorkspaces(companyId);
 
@@ -317,45 +352,68 @@ export class CompanyRepository {
       return workspaces[0];
     }
 
-    // ✅ Create workspace in Supabase
-    const workspace = await this.createWorkspace({
-      id: generateUUID(),
-      companyId: companyId,
+    return this.createWorkspace({
+      companyId,
       name: 'Main Workspace',
       description: 'Default workspace for this company',
-      createdAt: new Date().toISOString(),
     });
-
-    console.log('✅ Workspace auto-created for company:', companyId);
-    return workspace;
   }
 
   // ==========================================================
-  // ACTIVITY
+  // COMPANY ACTIVITY
   // ==========================================================
 
-  getActivity(companyId: string): CompanyActivity[] {
-    return loadCompanyActivity(companyId);
+  async getActivity(companyId: string): Promise<CompanyActivity[]> {
+    const { data, error } = await supabase
+      .from('company_activity')
+      .select('*')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new Error(`Failed to load company activity: ${error.message}`);
+    }
+
+    return (data || []).map((row) => this.mapActivity(row));
   }
 
-  addActivity(
+  async addActivity(
     companyId: string,
     type: CompanyActivity['type'],
     message: string,
-    userId: string,
-    userName: string,
     metadata?: Record<string, any>
-  ): CompanyActivity[] {
-    return addCompanyActivity({
-      companyId,
-      type,
-      description: message,
-      message,
-      timestamp: new Date().toISOString(),
-      userId,
-      userName,
-      metadata,
-    });
+  ): Promise<CompanyActivity> {
+    const userId = await this.getCurrentUserId();
+
+    const { data: profile, error: profileError } = await supabase
+      .from('user_profiles')
+      .select('name')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (profileError) {
+      throw new Error(`Failed to load activity user profile: ${profileError.message}`);
+    }
+
+    const { data, error } = await supabase
+      .from('company_activity')
+      .insert({
+        company_id: companyId,
+        type,
+        description: message,
+        message,
+        user_id: userId,
+        user_name: profile?.name || 'User',
+        metadata: metadata || {},
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      throw new Error(`Failed to add company activity: ${error.message}`);
+    }
+
+    return this.mapActivity(data);
   }
 
   // ==========================================================
@@ -363,9 +421,18 @@ export class CompanyRepository {
   // ==========================================================
 
   async getMetrics(companyId: string): Promise<CompanyMetrics> {
-    const members = this.getMembers(companyId);
-    const workspaces = await this.getWorkspaces(companyId);
+    const [
+      members,
+      workspaces,
+      activity,
+    ] = await Promise.all([
+      this.getMembers(companyId),
+      this.getWorkspaces(companyId),
+      this.getActivity(companyId),
+    ]);
 
+    // Projects and decisions remain on their existing storage
+    // until their own cloud migration is completed.
     const allProjects: ProjectItem[] = getProjects();
 
     const companyProjects = allProjects.filter(
@@ -381,25 +448,22 @@ export class CompanyRepository {
     let totalRecords = 0;
 
     if (workspaces.length > 0) {
-      try {
-        const recordResults = await Promise.all(
-          workspaces.map((workspace) =>
-            this.recordService.getByWorkspace(workspace.id)
-          )
-        );
+      const recordResults = await Promise.all(
+        workspaces.map((workspace) =>
+          this.recordService.getByWorkspace(workspace.id)
+        )
+      );
 
-        totalRecords = recordResults.reduce(
-          (total, records) => total + records.length,
-          0
-        );
-      } catch (error) {
-        console.error('Failed to load records for metrics:', error);
-      }
+      totalRecords = recordResults.reduce(
+        (total, records) => total + records.length,
+        0
+      );
     }
 
     const activeProjects = companyProjects.filter(
       (project) =>
-        project.status !== 'Completed' && project.status !== 'Delayed'
+        project.status !== 'Completed' &&
+        project.status !== 'Delayed'
     );
 
     const completionRate =
@@ -413,8 +477,6 @@ export class CompanyRepository {
         )
         : 0;
 
-    const recentActivity = this.getActivity(companyId).slice(0, 10);
-
     return {
       totalWorkspaces: workspaces.length,
       totalProjects: companyProjects.length,
@@ -423,12 +485,12 @@ export class CompanyRepository {
       totalDecisions: companyDecisions.length,
       activeProjects: activeProjects.length,
       completionRate,
-      recentActivity,
+      recentActivity: activity.slice(0, 10),
     };
   }
 
   // ==========================================================
-  // MAPPERS
+  // DATABASE MAPPERS
   // ==========================================================
 
   private mapCompany(row: any): Company {
@@ -438,13 +500,10 @@ export class CompanyRepository {
       name: row.name,
       description: row.description || undefined,
       industry: row.industry || undefined,
-      size: row.size || undefined,
       logo: row.logo_url || undefined,
-      website: row.website || undefined,
       email: row.email || undefined,
       phone: row.phone || undefined,
       address: row.address || undefined,
-      foundedAt: row.founded_at || undefined,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -452,12 +511,26 @@ export class CompanyRepository {
 
   private mapWorkspace(row: any): CompanyWorkspace {
     return {
-      id: row.id || row.ID,
-      companyId: row.company_id || row.companyId,
+      id: row.id,
+      companyId: row.company_id,
       name: row.name,
-      description: row.description || row.description || '',
-      createdAt: row.created_at || row.createdAt,
-      updatedAt: row.updated_at || row.updatedAt,
+      description: row.description || undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapActivity(row: any): CompanyActivity {
+    return {
+      id: row.id,
+      companyId: row.company_id,
+      type: row.type,
+      description: row.description || undefined,
+      message: row.message || undefined,
+      timestamp: row.created_at,
+      userId: row.user_id || undefined,
+      userName: row.user_name || undefined,
+      metadata: row.metadata || {},
     };
   }
 }

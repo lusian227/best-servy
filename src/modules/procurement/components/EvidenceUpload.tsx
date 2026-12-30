@@ -18,9 +18,9 @@ interface EvidenceUploadProps {
     existingEvidence?: Array<{
         id: string;
         type: EvidenceType;
-        fileName?: string | null;
-        fileUrl?: string;
-        storagePath?: string;
+       fileName?: string | null;
+fileUrl?: string | null;
+storagePath?: string | null;
         uploadedAt: string;
     }>;
     onDelete?: (id: string, storagePath: string) => Promise<void>;
